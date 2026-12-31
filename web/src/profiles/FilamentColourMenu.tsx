@@ -4,10 +4,10 @@ import { Popover } from 'radix-ui';
 import { getState, useStore } from '../state/store';
 import { inkOn } from '../components/SlotChip';
 import { FILAMENT_PALETTE } from '../components/filament-palette';
-import { colourName, EMPTY_SLOT_COLOUR, reportedTray, slotColour } from './filament-colour';
+import { colourName, EMPTY_SLOT_COLOUR, projectColour, reportedTray, setProjectColour, slotColour } from './filament-colour';
 import { useMachine } from '../flow/fsm';
 import { slotColourFor } from '../flow/slot-colour';
-import { slotAt, slotFilaments } from './slots';
+import { slotAt, slotColours, slotFilaments } from './slots';
 import { InLayer } from '../components/PageLayer';
 
 const PALETTE = FILAMENT_PALETTE.map((c) => c.hex);
@@ -15,20 +15,24 @@ const normal = (v: string) => /^#?[\da-f]{6}$/i.test(v) ? `#${v.replace('#', '')
 
 export function FilamentColourMenu({ slot, printer }: { slot: number; printer?: string }) {
   const errorId = useId();
-  const key = useStore((s) => printer ?? s.printer);
-  useStore((s) => s.records); useStore((s) => slotFilaments(s));
-  useStore((s) => JSON.stringify(reportedTray(s, slot, key) ?? null));
-  const s = getState(), colour = slotColour(s, slot, key), reported = reportedTray(s, slot, key);
-  const stored = setupOf(s, key)?.slots[slot], tray = slotAt(s, key, slot)?.tray;
+  const key = useStore((s) => printer ?? s.printer), project = printer === undefined;
+  useStore((s) => s.records); useStore((s) => slotFilaments(s)); useStore((s) => slotColours(s));
+  useStore((s) => project ? null : JSON.stringify(reportedTray(s, slot, key) ?? null));
+  const s = getState(), colour = project ? projectColour(s, slot) : slotColour(s, slot, key), reported = project ? undefined : reportedTray(s, slot, key);
+  const stored = setupOf(s, key)?.slots[slot], tray = project ? undefined : slotAt(s, key, slot)?.tray;
   const fromPrinter = !!reported && (!tray?.startsWith('ext') || (!stored?.colour && 'colour' in reported));
-  const empty = colour === EMPTY_SLOT_COLOUR || (!fromPrinter && !stored?.colour && !(key === s.printer ? slotFilaments(s)[slot] : stored?.filament));
+  const empty = project ? !slotFilaments(s)[slot] && !slotColours(s)[slot] : colour === EMPTY_SLOT_COLOUR || (!fromPrinter && !stored?.colour && !(key === s.printer ? slotFilaments(s)[slot] : stored?.filament));
   const [open, setOpen] = useState(false), [draft, setDraft] = useState(colour);
   const m = slotColourFor(key, slot), snap = useMachine(m), busy = snap.value === 'writing', error = snap.value === 'failed' ? snap.context.error : null;
   const was = useRef(snap.value);
   useEffect(() => { if (was.current === 'writing' && snap.value === 'idle') setOpen(false); was.current = snap.value; }, [snap.value]);
   const picked = normal(draft), same = picked === normal(colour) && !empty;
   const toPrinter = !!reported && !!tray?.startsWith('ams') && s.printerConnections.connections.some((c) => c.printer === key && c.kind === 'bambu-lan');
-  const apply = () => m.send({ type: 'APPLY', colour: picked! });
+  const [failed, setFailed] = useState<string | null>(null);
+  const apply = () => {
+    if (!project) { m.send({ type: 'APPLY', colour: picked! }); return; }
+    try { setProjectColour(slot, picked!); setFailed(null); setOpen(false); } catch (e) { setFailed(e instanceof Error ? e.message : String(e)); }
+  };
   const name = empty ? 'empty' : colourName(colour);
   return <Popover.Root open={open} onOpenChange={(next) => { if (busy) return; setOpen(next); if (next) { setDraft(empty ? PALETTE[0] : colour); if (m.get().value === 'failed') m.send({ type: 'DISMISS' }); } }}>
     <Popover.Trigger asChild>{empty
@@ -42,7 +46,7 @@ export function FilamentColourMenu({ slot, printer }: { slot: number; printer?: 
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && picked && !same && !busy) apply(); }}/></label>
       {!picked && <div className="control-error" id={errorId} role="status">Enter a 6-digit HEX color (e.g. #FF6B00).</div>}
       {toPrinter && <p className="color-note">Also updates this AMS tray on your printer.</p>}
-      {error && <p className="control-error" role="alert">{error}</p>}
+      {(error ?? failed) && <p className="control-error" role="alert">{error ?? failed}</p>}
       <div className="color-actions"><button type="button" className="btn primary" disabled={!picked || same || busy} aria-busy={busy || undefined} onClick={apply}>{busy ? (toPrinter ? 'Saving to the printer…' : 'Saving…') : 'Apply'}</button></div>
     </Popover.Content></InLayer>
   </Popover.Root>;

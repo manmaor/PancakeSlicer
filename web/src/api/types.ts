@@ -44,7 +44,7 @@ export interface PlateJson {
 }
 
 export interface JobLibrary { printer: string; filaments: string[]; slots: string[]; print: string; layerHeight?: number;
-  usedSlots?: number[] }
+  usedSlots?: number[]; nozzles?: number[] }
 export interface ProjectValues { machine?: Config; process?: Config; filaments?: Config[] }
 export interface JobRequest {
   library: JobLibrary;

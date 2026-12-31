@@ -43,6 +43,7 @@ type Server struct {
 	fontsMu       sync.Mutex
 	fonts         []byte
 	filamentSlots *filamentSlotStore
+	spools        *spoolStore
 	bambuIDs      map[string]string
 	userHeadsMu   sync.Mutex
 	meter         storageMeter
@@ -55,7 +56,7 @@ func NewServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (http.Handl
 }
 
 func newServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (*Server, http.Handler, func(context.Context)) {
-	s := &Server{cfg: c, jobs: jobs, catalog: catalog, library: &libraryStore{dir: c.DataDir}, sends: NewSendManager(c.PrinterStore), filamentSlots: newFilamentSlotStore(filepath.Join(c.DataDir, "printers")),
+	s := &Server{cfg: c, jobs: jobs, catalog: catalog, library: &libraryStore{dir: c.DataDir}, sends: NewSendManager(c.PrinterStore), filamentSlots: newFilamentSlotStore(filepath.Join(c.DataDir, "printers")), spools: newSpoolStore(filepath.Join(c.DataDir, "printers")),
 		bambuIDs: loadBambuFilamentIDs(c.Resources)}
 	var err error
 	s.tokens, err = newTokenStore(c.DataDir)
@@ -207,6 +208,7 @@ func newServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (*Server, h
 	mux.HandleFunc("GET /api/printer-sends", s.listSends)
 	s.printQueueRoutes(mux)
 	s.printerSlotRoutes(mux)
+	s.spoolRoutes(mux)
 	s.catalogRoutes(mux)
 	s.updateRoutes(mux)
 	s.mcpRoutes(mux)

@@ -2,7 +2,7 @@ import { appUrl } from '../app-url';
 import { mutation, responseError } from '../api/access';
 import { getState } from '../state/store';
 import type { AnyRecord, RecordKind } from './records';
-import { slotFilaments, slotIds } from './slots';
+import { jobNozzles, slotFilaments, slotIds } from './slots';
 import { migrateLegacyHost } from '../printers/connections';
 import { commitRecords } from './transactions';
 
@@ -65,7 +65,7 @@ type ExportBody = { kind: ExportKind; ids: string[] } | { kind: 'preset'; target
   | { kind: 'current'; type: 'machine' | 'filament' | 'process'; slot: number };
 
 export async function exportProfiles(body: ExportBody): Promise<void> {
-  const s = getState(), selection = body.kind === 'current' ? { selection: { printer: s.printer, print: s.process, filaments: slotFilaments(s), slots: slotIds(s).map((slot) => slot ?? ''), layerHeight: 0,
+  const s = getState(), selection = body.kind === 'current' ? { selection: { printer: s.printer, print: s.process, filaments: slotFilaments(s), slots: slotIds(s).map((slot) => slot ?? ''), nozzles: jobNozzles(s), layerHeight: 0,
     project: { machine: s.dirty.machine, process: s.dirty.process, filaments: slotFilaments(s).map((id) => s.filamentEdits[id] ?? {}) } } } : {};
   const r = await mutation(appUrl('/api/library/export'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...selection, printer: s.printer }) });
   if (!r.ok) throw await responseError(r);

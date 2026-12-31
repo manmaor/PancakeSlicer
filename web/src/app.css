@@ -446,6 +446,14 @@ html.orca-parity, :where(.orca-parity) body, :where(.orca-parity) #root { margin
 :where(.orca-parity) .rail-tile-left { margin-top: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 :where(.orca-parity) .rail-tile .is-off { color: var(--ink-disabled); }
 :where(.orca-parity) .rail-tile .is-warn { color: var(--status-warn); }
+:where(.orca-parity) .rail-tile-spool { position: absolute; right: 3px; top: 3px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; font: 700 9px/1 var(--font-ui); }
+:where(.orca-parity) .rail-tile-spool.is-ok { background: #2E9E4F; color: #fff; box-shadow: 0 0 0 1px var(--panel); }
+:where(.orca-parity) .spool-pick { display: inline-flex; grid-column: 2 / -1; min-width: 0; align-items: center; gap: var(--s-2); height: var(--h-control); padding: 0 var(--s-2); border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--ink); font: var(--t-body); text-align: left; cursor: pointer; }
+:where(.orca-parity) .spool-pick:hover { border-color: var(--line-strong); }
+:where(.orca-parity) .spool-pick-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:where(.orca-parity) .spool-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: 700 11px/1 var(--font-ui); }
+:where(.orca-parity) .spool-mark.is-ok { background: #2E9E4F; color: #fff; }
+:where(.orca-parity) .spool-mark.is-off { background: var(--status-warn); color: #fff; }
 :where(.orca-parity) .rail-tile-add { align-items: center; justify-content: center; border-style: dashed; background: none; color: var(--ink-3); }
 :where(.orca-parity) .rail-tile-add:hover { color: var(--ink); }
 :where(.orca-parity) .rail-slot-edit { display: grid; gap: var(--s-2); }

@@ -14,7 +14,6 @@ import { printerModel } from '../printers/capabilities';
 import { Check } from './Check';
 import { confirmDialog } from './Ask';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from './Modal';
-import { download, exportFilename, outputKind } from '../actions';
 import { printerSend, usePrinterSend } from '../flow/transfer';
 import { filamentColor } from '../plater/filamentColor';
 import { effectiveConfig, getState, toast, useStore } from '../state/store';
@@ -32,6 +31,10 @@ import { ANY_PRINTER, blocked as blockedMatch, canQueue, materialText, noticeQue
 import '../printers/printers.css';
 import '../printers/device.css';
 import { slotFilaments } from '../profiles/slots';
+import { sliceUsedSlots } from '../printers/slot-check';
+import { slotMatches, useSpools } from '../printers/spools';
+import { SpoolMark, SpoolPicker } from './SpoolPicker';
+import { download, exportFilename, outputKind, slice } from '../actions';
 import { summarize } from '../flow/slice';
 import { readStatistics, spacedTime } from '../preview/format';
 import { preferenceJson, savePreferences } from '../saved-preferences';
@@ -169,6 +172,13 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
   const mismatched = (match?.slots ?? []).filter((slot) => slot.tray && !slot.matched);
   const usedSlots = new Set(match?.slots.length ? match.slots.map((slot) => slot.filament) : (sliced?.mapping?.materials ?? []).filter((m) => m.object || m.support).map((m) => m.slot));
   const listed = filaments.flatMap((f, i) => !usedSlots.size || usedSlots.has(i + 1) ? [{ f, i }] : []);
+  const spools = useSpools(), spoolMode = spools.length > 0;
+  const plateUsed = useStore((s) => [...sliceUsedSlots(s)].sort((a, b) => a - b).join(',')).split(',').filter(Boolean).map(Number);
+  const spoolIds = useStore((s) => slotMatches(s, spools).map((m) => m?.id ?? '').join('\n')).split('\n');
+  const spoolOf = (i: number) => spools.find((sp) => sp.id === spoolIds[i]);
+  const unmatched = plateUsed.filter((n) => !spoolOf(n - 1));
+  const reslicing = useStore((s) => s.job.state === 'running' || s.job.state === 'submitting');
+  const spoolBlock = spoolMode && unmatched.length ? `Filament ${unmatched.join(', ')} on this plate ${unmatched.length > 1 ? "don't" : "doesn't"} match a Bambuddy spool. Pick a spool for ${unmatched.length > 1 ? 'each' : 'it'} below.` : '';
   const sendState = usePrinterSend();
   const { transfer, error } = sendState.context;
   const busy = sendState.value === 'connecting' || sendState.value === 'sending';
@@ -219,7 +229,7 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
   const shownTransfer = useStore((s) => (mine && s.printerConnections.transfers.find((t) => t.id === mine.id)) || mine);
   const outcome = shownTransfer ? sendOutcome(shownTransfer) : busy ? { tone: 'progress' as const, title: `Sending to ${connection.name}`, detail: 'Connecting to the printer…' } : null;
   const running = status?.online && (status.state === 'printing' || status.state === 'paused' || status.state === 'busy');
-  const blocked = !jobId || !jobReady ? 'Slice your plate first before sending it to the printer.' : !fits ? `${KIND_LABEL[kind]} takes .${connectionOutput(kind)} files; this printer profile exports .${output}.` : '';
+  const blocked = spoolBlock || (!jobId || !jobReady ? reslicing ? 'Slicing again with the chosen spools…' : 'Slice your plate first before sending it to the printer.' : !fits ? `${KIND_LABEL[kind]} takes .${connectionOutput(kind)} files; this printer profile exports .${output}.` : '');
   const nozzleMap = sliced?.mapping?.filament_map;
   const unmappedNozzle = nozzleMap && [...usedSlots].filter((n) => !(nozzleMap[n - 1] > 0));
   const nozzleNote = !bambu || !multiNozzle || !jobReady ? null : !sliced ? { error: false, text: 'Checking nozzle settings from slice…' }
@@ -290,7 +300,12 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>
         <label className="modal-check"><Check checked={timelapse} disabled={busy} onCheckedChange={setTimelapse} />Timelapse</label>
       </div>}
-      {fits && (mapped ? !ad5x || useIFS : bambu) && <section className="send-section" aria-label="Filaments"><div className="send-section-head"><h3>Filaments</h3></div>
+      {spoolMode && <section className="send-section" aria-label="Spools"><div className="send-section-head"><h3>Spools</h3></div>
+        <ul className="print-map spool-map">{plateUsed.map((n) => { const sp = spoolOf(n - 1), f = filaments[n - 1];
+          return <li key={n}><SlotChip n={n} colour={f?.color || '#808080'} /><span className="send-filament-name" title={f?.name}>{f?.name || f?.type}</span><SpoolMark spool={sp}/>
+            {sp ? <span className="send-filament-name" title={sp.name}>{sp.name}</span> : <SpoolPicker slot={n - 1} disabled={busy || reslicing} onApplied={() => void slice()}/>}</li>; })}</ul>
+      </section>}
+      {!spoolMode && fits && (mapped ? !ad5x || useIFS : bambu) && <section className="send-section" aria-label="Filaments"><div className="send-section-head"><h3>Filaments</h3></div>
         {mapped ? <FilamentMap match={match!} names={filaments.map((f) => f.name)} disabled={busy} onPick={pick} />
           : matchError || amsError ? <p className="warning-text">{`Oops! Couldn't read your printer's slots: ${matchError || amsError}`}</p>
           : <ul className="print-map" role="status" aria-busy="true" aria-label="Checking your printer's slots…">{listed.map(({ f, i }) => <li key={i}><SlotChip n={i + 1} colour={f.color} /><span className="send-filament-name">{f.name || f.type}</span><span/><Skeleton width={96} height={12}/></li>)}</ul>}

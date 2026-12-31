@@ -218,7 +218,7 @@ export interface State {
   filamentEdits: Record<string, Config>;
   projectPresets: { machine: Config; process: Config; filaments: Config[] } | null;
   projectSlotValues: (Config | null)[] | null;
-  projectSlots: { filaments: string[]; colours: (string | undefined)[]; mixes: Record<number, unknown> } | null;
+  projectSlots: { filaments: string[]; colours: (string | undefined)[]; mixes: Record<number, unknown>; nozzles?: number[] } | null;
   uiMode: OptionMode;
   developerMode: boolean;
   mixedTemperatures: boolean;

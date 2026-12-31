@@ -5,7 +5,7 @@ import { normalizeConfig } from '../config-values';
 import { getState, setState, subscribeStore, type State } from '../state/store';
 import { projectValues } from '../slice-input';
 import { distinctAsks } from '../profiles/view';
-import { slotFilaments, slotIds, slotMixes } from '../profiles/slots';
+import { jobNozzles, slotFilaments, slotIds, slotMixes } from '../profiles/slots';
 import { plateSlots } from '../printers/slot-check';
 import { libraryWrites } from '../profiles/library-writes';
 
@@ -22,6 +22,7 @@ export interface DraftRecord { values: Config; scales?: import('../profiles/auto
 export interface ResolveRequest {
   printer: string; print: string; filaments: string[]; layerHeight: number | null;
   slots: string[];
+  nozzles?: number[];
   usedSlots: number[];
   project: { machine?: Config; process?: Config; filaments?: Config[]; slots?: Config };
   drafts?: { records?: Record<string, DraftRecord>; calibrations?: { filament: string; printer: string; extruder: number; values: Config }[] };
@@ -97,7 +98,7 @@ export const resolvedSnapshot = createResolvedSnapshot();
 export function resolveRequestOf(s: State): (ResolveRequest & { revision: number }) | null {
   if (!s.api || s.profileLibraryLoad.state !== 'ready') return null;
   if ((!s.printer || !s.process) && !s.resolveAsks.length) return null;
-  return { printer: s.printer, print: s.process, filaments: [...slotFilaments(s)], slots: slotIds(s).map((slot) => slot ?? ''), usedSlots: plateSlots(s), layerHeight: s.processVariant?.layerHeight ?? null,
+  return { printer: s.printer, print: s.process, filaments: [...slotFilaments(s)], slots: slotIds(s).map((slot) => slot ?? ''), nozzles: jobNozzles(s), usedSlots: plateSlots(s), layerHeight: s.processVariant?.layerHeight ?? null,
     project: projectValues(s), ...(s.resolveAsks.length ? { profiles: distinctAsks(s.resolveAsks) } : {}), ...objectSettings(s), revision: s.records.revision };
 }
 

@@ -6,7 +6,7 @@ import { reserveIds, type NativeObject, type PlateObject, type State, type Volum
 import { blobDigest } from '../api/blobs';
 import { newKey, type StoredDocBase } from './backend';
 import { movePlateSetup } from '../state/plate-setup';
-import { documentStrip } from '../profiles/slots';
+import { documentStrip, projectOf } from '../profiles/slots';
 import { sameData } from '../flow/project-merge';
 
 type StoredVolume = Omit<Volume, 'geometry'> & { geometry: { position: Float32Array; normal?: Float32Array; index: Uint32Array | Uint16Array | null } };
@@ -53,7 +53,7 @@ function pack(doc: Doc): { stored: StoredDoc; blobs: Map<string, Blob> } {
   const { projectSlots, ...rest } = doc;
   const stored = {
     ...rest,
-    ...(projectSlots ? { filamentSlots: projectSlots.filaments, slotColours: projectSlots.colours, mixes: projectSlots.mixes } : {}),
+    ...(projectSlots ? { filamentSlots: projectSlots.filaments, slotColours: projectSlots.colours, mixes: projectSlots.mixes, slotNozzles: projectSlots.nozzles ?? projectSlots.filaments.map(() => 0) } : {}),
     objects: doc.objects.map(object),
     projectPlates: doc.projectPlates.map((p) => ({ ...p, objects: p.objects.map(object) })),
     project: doc.project && keep(doc.project),
@@ -137,12 +137,12 @@ export async function decode(doc: StoredDoc, get: (key: string) => Promise<Blob 
   const projectPlates = doc.projectPlates.map((p) => ({ ...p, objects: p.objects.map(revive) }));
   reserveIds(Math.max(0, ...[...objects, ...projectPlates.flatMap((p) => p.objects)].flatMap((o) => [o.id, ...o.instances.map((i) => i.id), ...(o.volumes ?? []).map((v) => v.id)])));
   const { files: _files, ...fields } = doc;
-  const { filamentSlots: _f, slotColours: _c, mixes: _m, projectSlots: _p, ...state } = fields as typeof fields & { filamentSlots?: unknown; slotColours?: unknown; mixes?: unknown; projectSlots?: unknown };
+  const { filamentSlots: _f, slotColours: _c, mixes: _m, slotNozzles: _n, projectSlots: _p, ...state } = fields as typeof fields & { filamentSlots?: unknown; slotColours?: unknown; mixes?: unknown; slotNozzles?: unknown; projectSlots?: unknown };
   const own = documentStrip(doc as Parameters<typeof documentStrip>[0]);
   const { plateSetup: _plateSetup, ...moved } = movePlateSetup(state as typeof state & { bedType?: string; flush?: { matrix?: number[] | null } });
   return { ...moved, printer: doc.printer ?? '', process: doc.process ?? '', profileSnapshots: doc.profileSnapshots ?? null,
     projectPresets: doc.projectPresets ?? null, filamentEdits: doc.filamentEdits ?? {}, projectSlotValues: doc.projectSlotValues ?? null,
     projectMaterials: doc.projectMaterials ?? null, wipeTowerPos: doc.wipeTowerPos ?? {}, events: doc.events ?? [], selected: doc.selected ?? null,
     processVariant: doc.processVariant ?? null, projectProfileContexts: doc.projectProfileContexts ?? {}, objects, projectPlates, project: doc.project ? (blobs.get(doc.project) as File) : null,
-    projectSlots: own ? { filaments: own.filaments, colours: own.colours, mixes: own.mixes } : null };
+    projectSlots: own ? projectOf(own) : null };
 }
