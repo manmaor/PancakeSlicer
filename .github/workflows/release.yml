@@ -7,7 +7,7 @@ on:
     inputs:
       tag: {description: Release tag to build and attach to, type: string, required: true}
       publish: {description: Attach installers to the release and push Docker images, type: boolean, default: false}
-      targets: {description: Space-separated targets (mac-arm64 mac-x64 win-x64 linux-x64 linux-arm64); empty builds all, type: string, default: ''}
+      targets: {description: Space-separated targets (linux-x64 linux-arm64); empty builds all, type: string, default: ''}
       deps_from_run: {description: Run ID whose saved dependency prefix to resume from, type: string, default: ''}
       deps_targets: {description: Space-separated deps targets to build on top of the resumed prefix, type: string, default: ''}
   workflow_call:
@@ -45,8 +45,8 @@ jobs:
         id: select
         env: {TARGETS: '${{ inputs.targets }}'}
         run: |
-          catalog='[{"target":"mac-arm64","os":"mac","arch":"arm64","runner":"macos-15"},{"target":"mac-x64","os":"mac","arch":"x64","runner":"macos-15"},{"target":"win-x64","os":"win","arch":"x64","runner":"windows-2025"},{"target":"linux-x64","os":"linux","arch":"x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","os":"linux","arch":"arm64","runner":"ubuntu-24.04-arm"}]'
-          all="mac-arm64 mac-x64 win-x64 linux-x64 linux-arm64"
+          catalog='[{"target":"linux-x64","os":"linux","arch":"x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","os":"linux","arch":"arm64","runner":"ubuntu-24.04-arm"}]'
+          all="linux-x64 linux-arm64"
           chosen=" "
           for t in ${TARGETS:-$all}; do
             case " $all " in *" $t "*) chosen="$chosen$t " ;; *) echo "::error::unknown target $t"; exit 1 ;; esac
