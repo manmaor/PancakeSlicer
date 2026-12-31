@@ -9,9 +9,8 @@ import { filamentColor } from '../plater/filamentColor';
 import { confirmDialog } from '../actions';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from './Modal';
 import './MixedFilaments.css';
-import { slotExtruder } from '../printers/feeds';
 import { extruderLabel } from '../multinozzle/config';
-import { slotFilaments, slotMixes } from '../profiles/slots';
+import { jobNozzles, slotFilaments, slotMixes } from '../profiles/slots';
 
 const MIN_RATIO = 10;
 const ramp = (s: State, m: Mix) => {
@@ -80,7 +79,7 @@ function MixDialog({ slot, close }: { slot: number | null; close(): void }) {
   const unset = m.components.some((c) => c < 1 || c > n);
   const unknownType = !unset && types.some((t) => !t), mismatch = new Set(types.filter(Boolean)).size > 1;
   const printer = s.records.printers.find((p) => p.id === s.printer), count = printer?.nozzles.length ?? 1;
-  const sides = m.components.map((c) => slotExtruder(printer, count, c - 1));
+  const sides = m.components.map((c) => jobNozzles(s)[c - 1]);
   const split = !unset && count > 1 && new Set(sides).size > 1;
   const strip = slotFilaments(s), same = !unset && new Set(m.components.map((c) => `${strip[c - 1]}|${colours[m.components.indexOf(c)]}`)).size === 1;
   const setRatio = (k: number, v: number) => {

@@ -127,7 +127,6 @@ function restore(doc: Doc) {
   restoring = true;
   try {
     setState(doc);
-    void import('../profiles/slot-writes').then(async ({ adoptStrip }) => adoptStrip((await import('../profiles/slots')).documentStrip(doc)));
     const s = getState();
     if (s.job.plateSignature && s.job.stale && plateSignature(s) === s.job.plateSignature)
       setState({ job: { ...s.job, stale: false } });

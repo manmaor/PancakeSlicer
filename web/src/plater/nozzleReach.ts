@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Config } from '../api/types';
-import { feedOf, slotExtruder } from '../printers/feeds';
+import { feedOf } from '../printers/feeds';
+import { jobNozzles } from '../profiles/slots';
 import type { PrinterRecord } from '../profiles/records';
 import { printerPreset, type State } from '../state/store';
 import { T3 } from '../three-runtime';
@@ -61,7 +62,7 @@ export function outOfReach(s: State): Map<number, Unreached> {
       const min = new T3.Vector2(-Infinity, -Infinity), max = new T3.Vector2(Infinity, Infinity);
       let missed: number | undefined;
       for (const [slot, box] of pieces) {
-        const k = slotExtruder(printer, printer.nozzles.length, slot - 1);
+        const k = jobNozzles(s)[slot - 1];
         if (k === undefined || !(areas[k]?.length >= 3)) continue;
         const a = bedBounds(areas[k]);
         min.max(a.min), max.min(a.max);

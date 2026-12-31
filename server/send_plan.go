@@ -46,7 +46,9 @@ func sendPlanOf(lib *resolve.Library, req *resolve.Request, sliced *BambuJobMapp
 			row.nozzle = sliced.Filaments[i] - 1
 		}
 		if req != nil && i < len(req.Slots) {
-			row.Slot = req.Slots[i]
+			if req.Slots[i] != "" {
+				row.Slot = req.Slots[i]
+			}
 			if source != nil && req.Printer == target {
 				at := source.SlotIndex(row.Slot)
 				if m := source.MixByID(row.Slot); at < 0 && m != nil && len(m.Components) > 0 {

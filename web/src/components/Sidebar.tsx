@@ -16,15 +16,13 @@ import { inkOn } from './SlotChip';
 import { EMPTY_SLOT_COLOUR, slotColour } from '../profiles/filament-colour';
 import { materialNote, mismatch, reportText, trayLibraryFilament, usePrinterSlots } from '../printers/slots';
 import type { PresetType } from '../api/types';
-import { effectiveMode, getState, printerPreset, setState, toast, useStore, type State } from '../state/store';
+import { effectiveMode, getState, printerPreset, setState, toast, useStore, type Mix, type State } from '../state/store';
 import { profileInfo, recordOf, selectionValues } from '../profiles/view';
 import type { PrinterRecord } from '../profiles/records';
-import { valueAt } from '../multinozzle/config';
-import { printerShortName } from '../profiles/Pickers';
 import { filamentSlots as capacity } from '../profiles/machines';
 import { addFilament, FilamentMenu, PlateTypeField, removeSlot } from '../profiles/SetupRows';
-import { PresetCombo, requestPreset } from './PresetCombo';
-import { ChangesMark, PresetActions, PrinterChangesMark } from '../profiles/PresetBar';
+import { PresetCombo } from './PresetCombo';
+import { ChangesMark, PresetActions, PrinterChangesMark, ProjectFilamentChangesMark } from '../profiles/PresetBar';
 import { MenuButton, type MenuEntry } from './Menu';
 import { Caret } from './Caret';
 import { flushSavedPreferences, preferenceText, savePreferences, usePreference } from '../saved-preferences';
@@ -33,7 +31,12 @@ import './settings.css';
 import { Glyph, type GlyphName } from './Glyph';
 import { AutoInputs } from '../profiles/AutoInputs';
 import { PrinterLive } from '../printers/PrinterLive';
-import { slotFilaments, slotMixes } from '../profiles/slots';
+import { slotFilaments, slotMixes, stripOfRecord } from '../profiles/slots';
+import { editSetup } from '../printers/device-slots';
+import { randomId } from '../random-id';
+import { FilamentPicker, PrinterSlotPicker, printerShortName } from '../profiles/Pickers';
+import { spoolFor, useSpools } from '../printers/spools';
+import { EXTRUDERS_LIMIT } from '../plater/paint';
 import { useMachine } from '../flow/fsm';
 import { project } from '../flow/project';
 import { urlProject } from '../flow/routes';
@@ -73,6 +76,29 @@ function RailAction({glyph, label, disabled, onClick}: {glyph: GlyphName; label:
 }
 const edit = (type: PresetType, name?: string) => name && openSlideOutEditor(type, name);
 
+function ProjectFilamentRow({ i }: { i: number }) {
+  const spools = useSpools();
+  const matched = useStore(s => !!spoolFor(s, i, spools)), key = useStore(s => slotFilaments(s)[i] ?? '');
+  return <div className={`project-filament${matched ? ' is-spool' : ''}`}>
+    <FilamentPicker slot={i}/>
+    <button type="button" className="icon-btn rail-act" aria-label={`Filament ${i + 1} settings`} disabled={!key} onClick={() => edit('filament', key)}><Glyph name="more"/></button>
+  </div>;
+}
+
+function ProjectFilamentsSection() {
+  const total = useStore(s => slotFilaments(s).length), mixed = Object.keys(useStore(slotMixes)).length, count = Math.max(1, total - mixed);
+  useSpools();
+  return <RailSection title="Project filaments" summary={`${count} filament${count === 1 ? '' : 's'}`} meta={<ProjectFilamentChangesMark/>} className="project-filaments">
+    <div className="project-filaments-head">
+      <span className="project-filaments-title">Filaments</span>
+      <span className="project-filaments-rule" aria-hidden="true"/>
+      <button type="button" className="icon-btn rail-act" aria-label="Add filament" disabled={count >= EXTRUDERS_LIMIT} onClick={addFilament}><Glyph name="plus"/></button>
+      <button type="button" className="icon-btn rail-act" aria-label={`Remove filament ${count}`} disabled={count <= 1} onClick={() => removeSlot(count - 1)}><Glyph name="minus"/></button>
+    </div>
+    <div className="project-filaments-grid">{Array.from({ length: count }, (_, i) => <ProjectFilamentRow key={i} i={i}/>)}</div>
+  </RailSection>;
+}
+
 function PrinterSection() {
   const machine = useStore(printerPreset), name = useStore(s => s.printer), ready = useStore(hasPrinter);
   const [failedCover, setFailedCover] = useState<string>();
@@ -101,6 +127,15 @@ function crealitySlotCapacity(s: State) {
   return s.printerConnections.live && status?.online ? status.cfs_slots ?? 0 : 0;
 }
 
+const NO_PRINTER_MIXES: Record<number, Mix> = {};
+const slotEditFailed = (e: unknown) => toast('sidebar_failed', { detail: e instanceof Error ? e.message : String(e) });
+const setPrinterSlot = (printer: string, at: number, filament: string) =>
+  void editSetup(printer, (setup) => ({ ...setup, slots: setup.slots.map((x, i) => (i === at ? { ...x, filament } : x)) })).catch(slotEditFailed);
+const addPrinterSlot = (printer: string) =>
+  void editSetup(printer, (setup) => ({ ...setup, slots: [...setup.slots, { id: `slot:${randomId()}`, filament: setup.slots.at(-1)?.filament ?? '' }] })).catch(slotEditFailed);
+const removePrinterSlot = (printer: string, at: number) =>
+  void editSetup(printer, (setup) => ({ ...setup, slots: setup.slots.filter((_, i) => i !== at) })).catch(slotEditFailed);
+
 function SlotRows() {
   const printer = useStore(printerRecord), slots = (printer?.slots ?? []).map((slot) => slot.filament);
   const cfsSlots = useStore(crealitySlotCapacity);
@@ -118,7 +153,7 @@ function SlotRows() {
     catch (error) { await messageDialog(`Sync from ${unitName}`, error instanceof Error ? error.message : String(error)); }
     finally { setSyncing(false); }
   };
-  const mixes = useStore(slotMixes), physical = Math.max(1, slots.length), total = physical + Object.keys(mixes).length;
+  const mixes = printer ? stripOfRecord(printer).mixes : NO_PRINTER_MIXES, physical = Math.max(1, slots.length), total = physical + Object.keys(mixes).length;
   const [chosen, choose] = useState(0), at = Math.min(chosen, total - 1), mix = at >= physical ? mixes[at] : undefined;
   const connected = useStore(s => s.printerConnections.connections.some(c => c.printer === s.printer && c.kind === 'bambu-lan'));
   const read = usePrinterSlots(connected ? printer?.id : undefined), reports = read.slots;
@@ -127,7 +162,7 @@ function SlotRows() {
   const boot = bootShape(printer?.id), bootSlots = boot?.slots.length === slots.length ? boot.slots : undefined;
   const awaiting = (listed ? connected : !!boot?.connected) && (linking || (!reports && !read.error));
   const PENDING = '\u0000';
-  const types = useStore(s => slotFilaments(s).map((f, i) => { const v = selectionValues(s, 'filament', i); return f && v.state === 'ready' ? String(valueAt(v.values.filament_type, 0) ?? '') : PENDING; }).join('\n')).split('\n').map((t) => t === PENDING ? undefined : t);
+  const types = useStore(s => slots.map((f) => { if (!f) return PENDING; const info = profileInfo(s, 'filament', f); return info.entry?.type ?? (info.record ? '' : PENDING); }).join('\n')).split('\n').map((t) => t === PENDING ? undefined : t);
   const names = useStore(s => slots.map((f) => f ? profileInfo(s, 'filament', f).name : '').join('\n')).split('\n');
   const colours = useStore(s => Array.from({ length: total }, (_, i) => slotColour(s, i)).join('\n')).split('\n');
   const reportOf = (i: number) => reports?.online ? reports.slots.find((r) => r.slot === printer?.slots[i]?.tray) : undefined;
@@ -179,7 +214,7 @@ function SlotRows() {
     <div className="rail-tiles" data-live={live ? '' : undefined} onKeyDown={move}>
       {groups.map((g, k) => <div key={k} className="rail-tile-group">
         {lanes && <span className="rail-tile-lane">{g.label || '\u00a0'}</span>}
-        <div className="rail-tile-row">{g.slots.map(tile)}{addable && k === groups.length - 1 && <button type="button" className="rail-tile rail-tile-add" aria-label="Add slot" onClick={addFilament}><Glyph name="plus"/></button>}</div>
+        <div className="rail-tile-row">{g.slots.map(tile)}{addable && k === groups.length - 1 && <button type="button" className="rail-tile rail-tile-add" aria-label="Add slot" onClick={() => printer && addPrinterSlot(printer.id)}><Glyph name="plus"/></button>}</div>
       </div>)}
     </div>
     <div className="rail-slot-edit">
@@ -188,11 +223,11 @@ function SlotRows() {
         {mix ? <>
           <span className="color-trigger" data-ink={inkOn(colours[at])} style={{ backgroundColor: colours[at], cursor: 'default' }} aria-hidden="true">{at + 1}</span>
           <span className="rail-mix-parts">Slots {mix.components.join(' + ')}</span>
-        </> : <PresetCombo type="filament" slot={at}/>}
+        </> : printer ? <PrinterSlotPicker printer={printer.id} slot={at}/> : null}
         <span className="rail-tail">
           {mix ? <RailAction glyph="edit" label="Edit mixed filaments" onClick={() => setState({ appDialog: 'mixed' })}/>
-            : <><ChangesMark type="filament" slot={at} compact/><RailAction glyph="settings" label={`Edit ${name} filament`} disabled={!slots[at]} onClick={() => edit('filament', slots[at])}/></>}
-          {removable && <RailAction glyph="trash" label={`Remove ${name}`} onClick={() => removeSlot(at)}/>}
+            : <RailAction glyph="settings" label={`Edit ${name} filament`} disabled={!slots[at]} onClick={() => edit('filament', slots[at])}/>}
+          {removable && !mix && <RailAction glyph="trash" label={`Remove ${name}`} onClick={() => printer && removePrinterSlot(printer.id, at)}/>}
         </span>
       </div>
       {live && <div className="rail-edit-row rail-slot-printer">
@@ -203,7 +238,7 @@ function SlotRows() {
             : <><span className="rail-slot-text" title={report}>{report}</span>{note && <span className="rail-slot-mismatch" role="note" title={note}>{note}</span>}</>}
         </span>
         <button type="button" className="btn rail-slot-use" style={inTray[at] && !mix ? undefined : { visibility: 'hidden' }} tabIndex={inTray[at] && !mix ? undefined : -1}
-          onClick={() => inTray[at] && void requestPreset('filament', at, inTray[at])}>Use</button>
+          onClick={() => inTray[at] && printer && setPrinterSlot(printer.id, at, inTray[at])}>Use</button>
       </div>}
     </div>
   </div>;
@@ -215,8 +250,8 @@ function SlotMenu() {
   const max = capacity(machine, cfsSlots), units = feed && record ? unitsOf(feed, record) : [];
   const attach = (next: { nozzle: number }[]) => record && feed && void import('../printers/device-slots').then(({ setUnits }) => setUnits(record.id, next, feed.unit)).catch((e: Error) => toast('sidebar_failed', { detail: e.message }));
   const own: MenuEntry[] = !feed || sharesExternal(feed, record) ? [
-    ...(max > 1 && slots < max ? [{label: 'Add slot', action: addFilament}] : []),
-    ...(slots > 1 ? [{label: `Remove slot ${slots}`, action: () => removeSlot(slots - 1)}] : []),
+    ...(record && max > 1 && slots < max ? [{label: 'Add slot', action: () => addPrinterSlot(record.id)}] : []),
+    ...(record && slots > 1 ? [{label: `Remove slot ${slots}`, action: () => removePrinterSlot(record.id, slots - 1)}] : []),
   ] : [];
   const items: MenuEntry[] = !feed || connected ? own : [...own,
     ...(units.length < feed.maxUnits ? [{label: `Attach ${feed.unit} (${feed.slots} slots)`, action: () => attach([...units, {nozzle: nozzleFor(feed, units)}])}] : []),
@@ -261,6 +296,7 @@ export function Sidebar() {
     <ProfileLibraryNotice/>
     <PrinterSection/>
     {ready && <>
+      <ProjectFilamentsSection/>
       <RailSection title="Print settings" summary={processName} className="process-section" meta={<ChangesMark type="process"/>} actions={<><ViewChoices/><RailAction glyph="settings" label="Edit print settings" disabled={!process} onClick={() => edit('process', process)}/><PresetActions type="process"/></>}>
         <div className="rail-row rail-row-wide"><PresetCombo type="process"/></div>
         <AutoInputs/>

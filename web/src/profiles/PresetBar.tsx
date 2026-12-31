@@ -241,7 +241,7 @@ const filamentGroups = (slots: readonly string[]) => [...slots.reduce((m, key, i
 function SlotGroup({slots, onJump}: {slots: number[]; onJump(): void}) {
   const {list, project} = usePresetActions('filament', slots[0]);
   const name = useStore((s) => resolvePreset(s, 'filament', slotFilaments(s)[slots[0]]).name ?? '');
-  const where = slots.length > 1 ? `Slots ${slots.map((i) => i + 1).join(', ')}` : `Slot ${slots[0] + 1}`;
+  const where = slots.length > 1 ? `Filaments ${slots.map((i) => i + 1).join(', ')}` : `Filament ${slots[0] + 1}`;
   return <ChangeGroupBody type="filament" slot={slots[0]} list={list} project={project} title={`${where}: ${name}`} onJump={onJump}/>;
 }
 function PrinterGroup({onJump}: {onJump(): void}) {
@@ -251,17 +251,29 @@ function PrinterGroup({onJump}: {onJump(): void}) {
 }
 let countedFrom: unknown[] = [], counted = 0;
 function printerChangeCount(s: State): number {
-  const inputs = [s.dirty, s.filamentEdits, s.projectPresets, s.projectPlates, s.plateIndex, s.records, s.resolved, s.printer, slotFilaments(s), s.profileSnapshots];
+  const inputs = [s.dirty, s.projectPresets, s.projectPlates, s.plateIndex, s.records, s.resolved, s.printer, s.profileSnapshots];
   if (inputs.length === countedFrom.length && inputs.every((v, i) => v === countedFrom[i])) return counted;
   countedFrom = inputs;
-  counted = [selectChanges(s, 'machine', 0), ...filamentGroups(slotFilaments(s)).map((g) => selectChanges(s, 'filament', g[0]))].reduce((n, l) => n + l.filter(listed).length, 0);
+  counted = selectChanges(s, 'machine', 0).filter(listed).length;
   return counted;
 }
+let filamentsFrom: unknown[] = [], filamentsCounted = 0;
+function filamentChangeCount(s: State): number {
+  const inputs = [s.filamentEdits, s.projectPresets, s.projectPlates, s.plateIndex, s.records, s.resolved, s.printer, slotFilaments(s), s.profileSnapshots];
+  if (inputs.length === filamentsFrom.length && inputs.every((v, i) => v === filamentsFrom[i])) return filamentsCounted;
+  filamentsFrom = inputs;
+  filamentsCounted = filamentGroups(slotFilaments(s)).map((g) => selectChanges(s, 'filament', g[0])).reduce((n, l) => n + l.filter(listed).length, 0);
+  return filamentsCounted;
+}
 export function PrinterChangesMark() {
-  const groups = JSON.parse(useStore((s) => JSON.stringify(filamentGroups(slotFilaments(s))))) as number[][];
   const total = useStore(printerChangeCount);
-  const review = [{type: 'machine' as const, slot: 0}, ...groups.flat().map((slot) => ({type: 'filament' as const, slot}))];
-  return <ChangesPopover review={review} total={total}>{(onJump) => <div className="pf-change-groups"><PrinterGroup onJump={onJump}/>{groups.map((g) => <SlotGroup key={g.join(',')} slots={g} onJump={onJump}/>)}</div>}</ChangesPopover>;
+  return <ChangesPopover review={[{type: 'machine' as const, slot: 0}]} total={total}>{(onJump) => <div className="pf-change-groups"><PrinterGroup onJump={onJump}/></div>}</ChangesPopover>;
+}
+export function ProjectFilamentChangesMark() {
+  const groups = JSON.parse(useStore((s) => JSON.stringify(filamentGroups(slotFilaments(s))))) as number[][];
+  const total = useStore(filamentChangeCount);
+  const review = groups.flat().map((slot) => ({type: 'filament' as const, slot}));
+  return <ChangesPopover review={review} total={total}>{(onJump) => <div className="pf-change-groups">{groups.map((g) => <SlotGroup key={g.join(',')} slots={g} onJump={onJump}/>)}</div>}</ChangesPopover>;
 }
 
 export function PresetBar({ type, slot = 0 }: { type: PresetType; slot?: number }) {

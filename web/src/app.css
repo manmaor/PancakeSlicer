@@ -446,6 +446,15 @@ html.orca-parity, :where(.orca-parity) body, :where(.orca-parity) #root { margin
 :where(.orca-parity) .rail-tile-left { margin-top: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 :where(.orca-parity) .rail-tile .is-off { color: var(--ink-disabled); }
 :where(.orca-parity) .rail-tile .is-warn { color: var(--status-warn); }
+:where(.orca-parity) .project-filaments-head { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3) 0 var(--space-section); color: var(--ink-3); font: var(--t-small); }
+:where(.orca-parity) .project-filaments-rule { flex: 1; height: 1px; background: var(--line); }
+:where(.orca-parity) .project-filaments-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-3) var(--s-3) var(--space-section); }
+:where(.orca-parity) .project-filament { display: flex; min-width: 0; align-items: center; gap: var(--s-2); }
+:where(.orca-parity) .project-filament .pk-slot { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--s-2); }
+:where(.orca-parity) .project-filament .color-trigger { flex: none; border-radius: 2px; }
+:where(.orca-parity) .project-filament .pk-trigger { position: relative; flex: 1; min-width: 0; }
+:where(.orca-parity) .project-filament.is-spool .pk-trigger::after { content: '✓'; position: absolute; top: 0; right: 0; width: 14px; height: 14px; background: linear-gradient(225deg, #2E9E4F 50%, transparent 50%); color: #fff; font: 700 7px/8px var(--font-ui); text-align: right; padding-right: 1px; box-sizing: border-box; border-top-right-radius: 2px; pointer-events: none; }
+:where(.orca-parity) .pk-swatch { flex: none; width: 14px; height: 14px; margin-right: var(--s-2); border-radius: 2px; box-shadow: inset 0 0 0 1px var(--swatch-ring); }
 :where(.orca-parity) .rail-tile-add { align-items: center; justify-content: center; border-style: dashed; background: none; color: var(--ink-3); }
 :where(.orca-parity) .rail-tile-add:hover { color: var(--ink); }
 :where(.orca-parity) .rail-slot-edit { display: grid; gap: var(--s-2); }

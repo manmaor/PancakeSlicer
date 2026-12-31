@@ -62,6 +62,7 @@ export const NOTICES = {
   export_failed: { kind: 'error', text: (p: { detail: Param }) => `Oops! Export failed: ${p.detail}`, step: "Slice the plate again, then export your file." },
   heads_up_updated_another: { kind: 'warning', text: (p: { value: Param }) => `Heads up — updated in another tab or device: ${p.value}`, ms: 8000 },
   couldnt_add_projects_filaments: { kind: 'error', text: (p: { detail: Param }) => `Oops! Couldn't add the project's filaments: ${p.detail}` },
+  project_filaments_unknown: { kind: 'warning', text: (p: { value: Param; fallback: Param }) => `${p.value} isn't in your library, so the project uses ${p.fallback} instead.`, ms: 12000, interrupt: true },
   added_library: { kind: 'success', text: (p: { value: Param }) => `Added ${p.value} to your library!`, interrupt: true },
   project_slots_replaced: { kind: 'info', text: (p: { lines: Param }) => `Replaced to match the project:\n${p.lines}`, ms: 12000, interrupt: true },
   project_filaments_not_placed: { kind: 'warning', text: (p: { value: Param; printer: Param; replaced: Param }) => `${p.value} didn't go on ${p.printer}: every slot holds one of the project's filaments.${p.replaced ? `\nReplaced to match the project:\n${p.replaced}` : ''}`, step: 'Add a slot or attach another unit on Device, then choose Use project\'s again.', ms: 12000, interrupt: true },

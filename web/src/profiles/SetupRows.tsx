@@ -8,8 +8,7 @@ import { Glyph } from '../components/Glyph';
 import { MenuButton, type MenuEntry } from '../components/Menu';
 import './profiles.css';
 import { NozzleSize } from './NozzleSize';
-import { slotFilaments, slotMixes } from './slots';
-import { slotExtruder } from '../printers/feeds';
+import { jobNozzles, slotFilaments, slotMixes } from './slots';
 
 export function NozzleField() {
   const printer = useStore((s) => s.printer);
@@ -54,8 +53,8 @@ export function FilamentMenu({ extra = [] }: { extra?: MenuEntry[] }) {
   const flushChanged = useStore((st) => flushModified(st));
   const flushReason = useStore(flushUnavailable);
   const mixable = useStore((st) => {
-    const printer = st.records.printers.find((p) => p.id === st.printer), count = printer?.nozzles.length ?? 1, n = slotFilaments(st).length - Object.keys(slotMixes(st)).length;
-    const sides = Array.from({ length: n }, (_, i) => slotExtruder(printer, count, i));
+    const n = slotFilaments(st).length - Object.keys(slotMixes(st)).length;
+    const sides = jobNozzles(st).slice(0, n);
     return sides.some((e, i) => e !== undefined && sides.indexOf(e) !== i);
   });
   const items: MenuEntry[] = [...extra,

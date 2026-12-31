@@ -7,7 +7,7 @@ import { projectEdits, projectInstances } from './plater/projectTransforms';
 import { effectiveLayerHeight } from './profiles/context';
 import { effectiveConfig, getState, presetEdits, printerPreset, resolvePreset, type LayerEvent, type Mix, type PlateObject, type State } from './state/store';
 import { readsStressFile } from './stress';
-import { slotFilaments, slotIds, slotMixes } from './profiles/slots';
+import { jobNozzles, slotFilaments, slotIds, slotMixes } from './profiles/slots';
 import { plateSlots } from './printers/slot-check';
 
 function eventArg(e: LayerEvent): string {
@@ -39,7 +39,7 @@ export function projectValues(s = getState()): ProjectValues {
   };
   const process: Config = { ...s.projectPresets?.process, ...s.dirty.process };
   const filaments: Config[] = slotFilaments(s).map((key, i) => ({ ...s.projectPresets?.filaments[i], ...s.filamentEdits[key] }));
-  if (s.projectMaterials && s.project) filaments.forEach((f, i) => { f.filament_colour = [filamentColor(s, i + 1)]; });
+  filaments.forEach((f, i) => { if (!slotMixes(s)[i]) f.filament_colour = [filamentColor(s, i + 1)]; });
   const plate = s.projectPlates.find((p) => p.index === s.plateIndex);
   const tower = !s.project ? s.wipeTowerPos[s.plateIndex] : undefined;
   if (tower) [process.wipe_tower_x, process.wipe_tower_y] = [[tower[0]], [tower[1]]];
@@ -73,7 +73,7 @@ export function calibProject(s = getState(), kind = ''): ProjectValues {
 
 export function jobLibrary(s: State): JobLibrary {
   const id = (type: 'machine' | 'process' | 'filament', key: string) => resolvePreset(s, type, key).record?.id ?? '';
-  return { printer: id('machine', s.printer), print: id('process', s.process), filaments: slotFilaments(s).map((f) => id('filament', f)), slots: slotIds(s).map((slot) => slot ?? ''), usedSlots: plateSlots(s), layerHeight: effectiveLayerHeight(s) };
+  return { printer: id('machine', s.printer), print: id('process', s.process), filaments: slotFilaments(s).map((f) => id('filament', f)), slots: slotIds(s).map((slot) => slot ?? ''), nozzles: jobNozzles(s), usedSlots: plateSlots(s), layerHeight: effectiveLayerHeight(s) };
 }
 
 export function appendLibrary(fd: SliceInput, s: State, settings: Config = {}) {

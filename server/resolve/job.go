@@ -20,6 +20,7 @@ type Request struct {
 	LayerHeight    float64       `json:"layerHeight"`
 	Project        ProjectValues `json:"project"`
 	UsedSlots      []int         `json:"usedSlots,omitempty"`
+	Nozzles        []int         `json:"nozzles,omitempty"`
 	Saving         bool          `json:"-"`
 	PlateNonplanar bool          `json:"-"`
 	extruders      []int
@@ -155,6 +156,12 @@ func slotAt(printer *Printer, slots []string, i int) int {
 }
 
 func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
+	if in.extruders == nil && in.Nozzles != nil {
+		if len(in.Nozzles) != len(in.Filaments) {
+			return nil, &resolveError{"", 0, "slot_identity", fmt.Sprintf("This job names %d nozzles for %d filaments. Slice again.", len(in.Nozzles), len(in.Filaments))}
+		}
+		in.extruders = in.Nozzles
+	}
 	if len(in.Project.Filaments) > len(in.Filaments) {
 		return nil, &resolveError{"", 0, "unresolved", fmt.Sprintf("This project has filament values for %d slots, while the job has %d filaments.", len(in.Project.Filaments), len(in.Filaments))}
 	}

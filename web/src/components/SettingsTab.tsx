@@ -18,7 +18,6 @@ import { preloadable } from '../preloadable';
 import type { Config, ConfigValue, PresetType } from '../api/types';
 import { canOverride, isHidden, modeVisible, OPTIONS, splitKey, loadTab, useTab, type TabDesc, type TabLine, type OptionDef, type OptionMode } from '../options';
 import { plateSlots } from '../printers/slot-check';
-import { slotExtruder } from '../printers/feeds';
 import { effectiveConfig, effectiveMode, getState, presetEdits, resetOption, setOption, setState, useStore, type State } from '../state/store';
 import { belowProject, profileInfo, recordOf, selectionValues, useAskedValues, variantOf } from '../profiles/view';
 import type { PrinterRecord } from '../profiles/records';
@@ -34,7 +33,7 @@ import { settingSources, type SettingSource } from '../profiles/bases';
 import type { ObjectOverrides } from './ObjectOverrides';
 import { undoable } from '../state/history';
 import './settings.css';
-import { slotFilaments } from '../profiles/slots';
+import { jobNozzles, slotFilaments } from '../profiles/slots';
 import { unsavedRule } from '../state/changes';
 
 const BedShapeDialog = preloadable(() => import('./BedShapeDialog'));
@@ -72,8 +71,8 @@ export function SettingsTab({ type, slot = 0, compact, hidePreset, editor, overr
   };
   const [bedDialog, setBedDialog] = useState(false);
   const [pageIdx, setPageIdx] = useState(0);
-  const usedNozzles = useStore((s) => { const printer = s.records.printers.find((p) => p.id === s.printer), count = printer?.nozzles.length ?? 1;
-    return [...new Set(plateSlots(s).map((slot) => slotExtruder(printer, count, slot - 1)).filter((e): e is number => e !== undefined))].sort().join(','); });
+  const usedNozzles = useStore((s) => { const nozzles = jobNozzles(s);
+    return [...new Set(plateSlots(s).map((slot) => nozzles[slot - 1]).filter((e): e is number => e !== undefined))].sort().join(','); });
   const firstUsed = usedNozzles ? Number(usedNozzles.split(',')[0]) : 0;
   const [extruderSelection, setExtruderSelection] = useState<ExtruderSelection>(() => ({ extruder: firstUsed, variant: 0 }));
   useEffect(() => { if (usedNozzles && !usedNozzles.split(',').map(Number).includes(extruderSelection.extruder)) setExtruderSelection((sel) => ({ ...sel, extruder: firstUsed })); }, [usedNozzles]); // eslint-disable-line react-hooks/exhaustive-deps

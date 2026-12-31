@@ -1,6 +1,6 @@
 import { DropdownMenu as Menu } from 'radix-ui';
 import { filamentColor } from '../plater/filamentColor';
-import { EMPTY_SLOT_COLOUR, reportedTray } from '../profiles/filament-colour';
+import { EMPTY_SLOT_COLOUR } from '../profiles/filament-colour';
 import { profileInfo } from '../profiles/view';
 import { getState, useStore, type State } from '../state/store';
 import './menu.css';
@@ -20,7 +20,7 @@ export function SlotChip({ n, colour }: { n: number; colour: string }) {
 export const slotsOf = (s: State) => slotFilaments(s).map((id, i) => ({ n: i + 1, colour: filamentColor(s, i + 1), name: profileInfo(s, 'filament', id).name || 'Unknown filament' }));
 export function useSlots() {
   useStore((s) => s.records);
-  useStore((s) => JSON.stringify(slotFilaments(s).map((_, i) => reportedTray(s, i) ?? null)));
+  useStore((s) => s.projectSlots);
   return slotsOf(getState());
 }
 

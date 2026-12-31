@@ -1,0 +1,49 @@
+name: Office image
+
+on:
+  push:
+    branches: [project-filaments]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: office-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE: office
+  IMAGE: pancakeslicer:office
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          build-args: VERSION=office-${{ github.sha }}
+          tags: ${{ env.IMAGE }}
+          outputs: type=docker,dest=/tmp/pancakeslicer-office.tar
+          cache-from: type=gha,scope=office-image
+          cache-to: type=gha,scope=office-image,mode=max
+      - name: Package
+        run: |
+          gzip -1 /tmp/pancakeslicer-office.tar
+          echo "${{ github.sha }}" > /tmp/pancakeslicer-office.version
+          ls -lh /tmp/pancakeslicer-office.*
+      - name: Publish to the office release
+        run: |
+          gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Office image" --notes ''
+          gh release upload "$RELEASE" --repo "$GITHUB_REPOSITORY" --clobber /tmp/pancakeslicer-office.tar.gz /tmp/pancakeslicer-office.version
+          gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}. Load with: curl -fL <asset url> | gunzip | docker load (image tag ${IMAGE})."

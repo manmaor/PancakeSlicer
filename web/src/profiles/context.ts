@@ -2,6 +2,7 @@ import type { Config } from '../api/types';
 import type { State } from '../state/store';
 import type { CalibrationRow } from './ownership';
 import { slotExtruder } from '../printers/feeds';
+import { jobNozzles } from './slots';
 import type { PrinterRecord, ProcessRecord } from './records';
 
 export type SettingOrigin = 'set' | 'auto' | 'printer';
@@ -36,6 +37,7 @@ export function calibrationTarget(s: State, printerKey: string, extruder: number
   return { extruder, nozzle: n?.diameter ?? 0, ...(n?.volume ? { volume: n.volume } : {}) };
 }
 export function slotNozzle(s: State, printerKey: string, slot: number): number {
+  if (printerKey === s.printer) return jobNozzles(s)[slot] ?? 0;
   const p = printer(s, printerKey);
   return slotExtruder(p, p?.nozzles.length ?? 1, slot) ?? 0;
 }

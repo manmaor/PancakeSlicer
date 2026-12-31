@@ -374,7 +374,7 @@ func (c *Catalog) askSelection(lib *Library, printerID, printID string, selectio
 	view := &Library{Revision: lib.Revision, Printers: maps.Clone(lib.Printers), Filaments: lib.Filaments, Alias: lib.Alias, Processes: maps.Clone(lib.Processes), Calibrations: lib.Calibrations}
 	project := selection.Project
 	project.Process = nil
-	req := Request{Printer: printerID, Print: printID, Filaments: selection.Filaments, Slots: selection.Slots, LayerHeight: selection.LayerHeight, Project: project, UsedSlots: selection.UsedSlots, partial: true}
+	req := Request{Printer: printerID, Print: printID, Filaments: selection.Filaments, Slots: selection.Slots, LayerHeight: selection.LayerHeight, Project: project, UsedSlots: selection.UsedSlots, Nozzles: selection.Nozzles, partial: true}
 	if view.Printers[printerID] == nil {
 		machine := c.Machine(printerID)
 		if machine == nil {

@@ -1,15 +1,13 @@
-import { appUrl } from '../app-url';
 import type { Config } from '../api/types';
 import { createMachine } from './fsm';
 import { getState, setState, subscribeStore, toast } from '../state/store';
 import { documentGeneration, onLeaveDocument, undoable } from '../state/history';
-import { documentStrip, type Strip } from '../profiles/slots';
+import { documentStrip, projectOf, slotFilaments, type Strip } from '../profiles/slots';
+import { profileInfo } from '../profiles/view';
 import { writeStrip } from '../profiles/slot-writes';
 import { catalogList } from '../catalog/read';
 import { addCatalogProducts } from '../profiles/catalog-add';
 import { patchServiceSession, sessionDocument, subscribeServiceSession } from '../persist/service-session';
-import { jsonWrite, serviceJson } from '../persist/service';
-import type { SlotOfferWire } from '../boot-shape';
 import { urlProject as openProject } from './routes';
 import { listed } from '../components/ProjectNotice';
 
@@ -26,10 +24,6 @@ const offer = { target: 'offered', action: (_: ChoiceContext, e: { offer: SlotOf
 const none = { target: 'none', action: () => ({ offer: null, error: undefined }) } as const;
 const fail = { target: 'failed', action: (_: ChoiceContext, e: { error: string }) => ({ offer: null, error: e.error }) } as const;
 const decided = { OFFER: offer, NONE: none, FAIL: fail, RESET: none, USE: {}, KEEP: {}, DISMISS: {} } as const;
-const fromWire = (o: SlotOfferWire): SlotOffer =>
-  ({ strip: { ids: o.strip.filaments.map(() => undefined), filaments: o.strip.filaments, colours: o.strip.colours.map((c) => c ?? undefined), mixes: o.strip.mixes as Strip['mixes'] },
-    values: (o.values ?? []).map((v) => (v ?? undefined) as Config | undefined), notes: o.notes, differs: o.differs, same: o.same, placed: o.placed });
-const answered = (wire: SlotOfferWire | null): SlotOffer => { if (!wire) throw new Error('the service sent no answer'); return fromWire(wire); };
 const shown = (o: SlotOffer) => o.differs || o.same || o.notes.length > 0;
 export const projectSlots = createMachine<ChoiceState, ChoiceEvent, ChoiceContext>({
   id: 'project-slots', initial: 'none', strict: true, context: { offer: null },
@@ -56,10 +50,6 @@ export function noticeOf(value: ChoiceState, o: SlotOffer | null, error?: string
 
 type StoredChoice = { at: number; dismissed?: true };
 const dismissed = (id: string) => !!(sessionDocument().projectSlotNotices as Record<string, StoredChoice> | undefined)?.[id]?.dismissed;
-function ownStrip(strip: Strip | null) {
-  const next = strip && { filaments: strip.filaments, colours: strip.colours, mixes: strip.mixes as Record<number, unknown> };
-  if (JSON.stringify(getState().projectSlots) !== JSON.stringify(next)) setState({ projectSlots: next });
-}
 let offerProject: string | null = null;
 let silent = false;
 const offerId = () => offerProject ?? openProject();
@@ -68,7 +58,6 @@ function sendSilent(ev: ChoiceEvent) {
   try { projectSlots.send(ev); }
   finally { silent = false; }
 }
-projectSlots.subscribe(({ value }) => { if (!silent && value !== 'offered') ownStrip(null); });
 projectSlots.subscribe(({ value }) => {
   const id = offerId();
   if (silent || !id || (value !== 'kept' && value !== 'dismissed') || dismissed(id)) return;
@@ -111,11 +100,8 @@ async function use(o: SlotOffer) {
 
 let waiting: (() => void) | null = null;
 
-export async function documentOffer(doc: { printer?: string; filamentEdits?: Record<string, Config>; projectSlotValues?: (Config | null)[] | null } & Parameters<typeof documentStrip>[0]): Promise<SlotOffer | Error | null> {
-  const strip = documentStrip(doc);
-  if (!strip) return null;
-  return serviceJson<SlotOfferWire>(appUrl('/api/slot-offer'), jsonWrite('POST', { printer: doc.printer || getState().printer, strip,
-    values: doc.projectSlotValues ?? [], edits: doc.filamentEdits ?? {} })).then(answered).catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
+export async function documentOffer(_doc: { printer?: string; filamentEdits?: Record<string, Config>; projectSlotValues?: (Config | null)[] | null } & Parameters<typeof documentStrip>[0]): Promise<SlotOffer | Error | null> {
+  return null;
 }
 export function settleOffer(o: SlotOffer | Error | null, projectId: string | null = openProject()): void {
   waiting?.(); waiting = null;
@@ -127,19 +113,20 @@ export function settleOffer(o: SlotOffer | Error | null, projectId: string | nul
 }
 export function offerStrip(strip: Strip | null, values: (Config | undefined)[] = []): void {
   waiting?.(); waiting = null;
-  const id = openProject();
-  offerProject = id;
+  offerProject = openProject();
+  sendSilent({ type: 'NONE' });
   let cancelled = false;
   const decide = async () => {
-    if (!strip) { sendSilent({ type: 'NONE' }); return; }
-    const s = getState();
-    let plan: SlotOffer;
-    try { plan = answered(await serviceJson<SlotOfferWire>(appUrl('/api/slot-offer'), jsonWrite('POST', { printer: s.printer, strip, values: values.map((v) => v ?? null), edits: s.filamentEdits }))); }
-    catch (e) { if (!cancelled) sendSilent(id && dismissed(id) ? { type: 'NONE' } : { type: 'FAIL', error: e instanceof Error ? e.message : String(e) }); return; }
-    if (cancelled) return;
-    if (id && dismissed(id)) sendSilent({ type: 'NONE' });
-    else if (shown(plan)) { ownStrip(strip); projectSlots.send({ type: 'OFFER', offer: plan }); }
-    else projectSlots.send({ type: 'NONE' });
+    if (!strip || cancelled) return;
+    const s = getState(), fallback = slotFilaments(s).find(Boolean) ?? '';
+    const known = (f: string) => !!f && s.records.filaments.some((r) => r.id === f && !r.archived);
+    const unknown = [...new Set(strip.filaments.filter((f) => f && !known(f)).map((f) => f.replace(/^(unknown|catalog):/, '')))];
+    const filaments = strip.filaments.map((f) => known(f) ? f : fallback);
+    const colours = strip.filaments.map((_, i) => strip.colours[i] ?? s.projectMaterials?.colours[i]);
+    setState({ projectSlots: projectOf({ ...strip, filaments, colours, nozzles: strip.filaments.map(() => 0) }) });
+    const edits = values.flatMap((v, j) => v && Object.keys(v).length && filaments[j] && known(strip.filaments[j]) ? [[filaments[j], v] as const] : []);
+    if (edits.length) setState((x) => ({ filamentEdits: { ...x.filamentEdits, ...Object.fromEntries(edits.map(([f, v]) => [f, { ...x.filamentEdits[f], ...v }])) } }));
+    if (unknown.length && fallback) toast('project_filaments_unknown', { value: listed(unknown), fallback: profileInfo(s, 'filament', fallback).name || fallback });
   };
   waiting = () => { cancelled = true; };
   if (getState().profileLibraryLoad.state === 'ready') { void decide(); return; }

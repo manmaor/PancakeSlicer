@@ -11,6 +11,9 @@ import { pickerStatus } from '../printers/connections';
 import { findProfile } from './identity';
 import { SEP } from '../separator';
 import { slotFilaments } from './slots';
+import { currentSpools, filamentRecordId } from '../printers/spools';
+import { applySpool } from './spool-apply';
+import { editSetup, setupOf } from '../printers/device-slots';
 import { shownForPrinter } from './printer-scope';
 
 const first = (v: unknown) => String([v].flat()[0] ?? '');
@@ -77,6 +80,11 @@ function filamentGroups(slot: number | null): PickerGroup[] {
   }
   const rank = materialRank;
   const groups: PickerGroup[] = [];
+  const spools = slot === null ? [] : currentSpools();
+  if (spools.length) groups.push({ id: 'spools', title: 'Spools', items: spools.map((sp) => {
+    const profile = resolvePreset(s, 'filament', sp.filament).name ?? 'Unknown profile';
+    return { id: `spool:${sp.id}`, label: sp.name, sub: profile, swatch: sp.colour, search: `${sp.name} ${sp.material} ${profile}` };
+  }) });
   if (loaded.length > 1) groups.push({ id: 'loaded', title: 'Loaded', items: [...loaded].sort((a, b) => a.slots![0].n - b.slots![0].n), filter: true });
   for (const type of [...types.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)))
     groups.push({ id: `t:${type}`, title: type, items: types.get(type)!.sort((a, b) => a.facet!.localeCompare(b.facet!) || a.label.localeCompare(b.label)) });
@@ -93,9 +101,9 @@ export function FilamentPicker({ slot }: { slot: number }) {
   return (
     <span className="pk-slot">
       <FilamentColourMenu slot={slot}/>
-      <Picker label={`Filament ${slot + 1}`} value={name} sections memory="orca.web.picker.filament" facetHeads groups={sameStateGroups(`filament:${slot}`, () => filamentGroups(slot))}
+      <Picker label={`Filament ${slot + 1}`} value={name} sections memory="orca.web.picker.filament" facetHeads groups={sameStateGroups(`filament:${slot}:${currentSpools().length}`, () => filamentGroups(slot))}
         empty={listProfiles('filament').length ? 'No filaments here yet' : 'No filaments in your library yet'}
-        onPick={(id) => id !== name && requestPreset('filament', slot, id)} footer={[addFilament, presets('filament', name)]}>
+        onPick={(id) => { const sp = id.startsWith('spool:') && currentSpools().find((x) => `spool:${x.id}` === id); if (sp) void applySpool(slot, sp); else if (id !== name) void requestPreset('filament', slot, id); }} footer={[addFilament, presets('filament', name)]}>
         {pending ? <PickerSkeleton/> : !name ? <span className="pk-name pk-empty">Pick a filament…</span> : <><span className="pk-type">{first(c.filament_type) || '—'}</span>
         <span className="pk-brand">{b.brand}</span>
         <span className="pk-name">{label}</span></>}
@@ -104,6 +112,27 @@ export function FilamentPicker({ slot }: { slot: number }) {
   );
 }
 
+
+export function PrinterSlotPicker({ printer, slot }: { printer: string; slot: number }) {
+  const name = useStore((s) => setupOf(s, printer)?.slots[slot]?.filament ?? '');
+  useStore((s) => s.records);
+  const s = getState();
+  const resolved = resolvePreset(s, 'filament', name), c = resolved.config, label = resolved.name ?? 'Unavailable filament';
+  const b = brandName(label, resolved.base?.vendor ?? ''), pending = usePickerPending(!!resolved.name);
+  const pick = (id: string) => editSetup(printer, (setup) => ({ ...setup, slots: setup.slots.map((x, i) => (i === slot ? { ...x, filament: filamentRecordId(getState(), id) } : x)) }));
+  return (
+    <span className="pk-slot">
+      <FilamentColourMenu printer={printer} slot={slot}/>
+      <Picker label={`Printer slot ${slot + 1}`} value={name} sections memory="orca.web.picker.filament" facetHeads groups={sameStateGroups(`printer-slot:${slot}`, () => filamentGroups(null))}
+        empty={listProfiles('filament').length ? 'No filaments here yet' : 'No filaments in your library yet'}
+        onPick={(id) => { if (id !== name) void pick(id); }} footer={[addFilament, presets('filament', name)]}>
+        {pending ? <PickerSkeleton/> : !name ? <span className="pk-name pk-empty">Pick a filament…</span> : <><span className="pk-type">{first(c.filament_type) || '—'}</span>
+        <span className="pk-brand">{b.brand}</span>
+        <span className="pk-name">{label}</span></>}
+      </Picker>
+    </span>
+  );
+}
 
 const POPULAR = [/bambu|bbl/i, /prusa/i, /creality/i, /anycubic/i, /elegoo/i, /voron/i, /qidi/i, /flashforge/i];
 const vendorRank = (v: string) => { const i = POPULAR.findIndex((r) => r.test(v)); return i >= 0 ? i : /custom|generic/i.test(v) ? 99 : 50; };

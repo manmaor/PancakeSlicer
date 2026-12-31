@@ -5,7 +5,8 @@ import { paletteName } from '../components/filament-palette';
 import { DEFAULT_FILAMENT_COLOUR as DEFAULT_COLOUR } from './metadata';
 import { isExternalTray } from '../multinozzle/ams';
 import { mutation, responseError } from '../api/access';
-import { mixAt, slotAt, slotMixes } from './slots';
+import { mixAt, slotAt, slotColours, slotMixes } from './slots';
+import { editStrip } from './slot-writes';
 import { blend } from '../plater/mixColour';
 
 const hex = (value: unknown): string | undefined => {
@@ -33,6 +34,19 @@ export function slotColour(s: State, slot: number, printer = s.printer): string 
   }
   if (reported) return 'colour' in reported ? reported.colour : EMPTY_SLOT_COLOUR;
   return saved ?? DEFAULT_COLOUR;
+}
+
+export function projectColour(s: State, slot: number): string {
+  const mix = slotMixes(s)[slot];
+  if (mix) return blend(mix.components.map((c) => c >= 1 ? projectColour(s, c - 1) : '#808080'), mix.ratios);
+  return hex(slotColours(s)[slot]) ?? DEFAULT_COLOUR;
+}
+
+export function setProjectColour(slot: number, colour: string): void {
+  const value = hex(colour), s = getState();
+  if (!value) throw new Error('Pick a color first.');
+  if (slotMixes(s)[slot]) throw new Error('A mixed filament gets its colour from the filaments it blends together.');
+  editStrip((strip) => ({ ...strip, colours: strip.filaments.map((_, i) => (i === slot ? value : strip.colours[i])) }), 'Filament colour');
 }
 
 export function setSlotColour(slot: number, colour: string, printer = getState().printer): Promise<void> {

@@ -6,8 +6,7 @@ import { blend } from './mixColour';
 import { paintKids, type PaintNode, type Painting } from './paint';
 import { insertFlushSlots, retainFlushSlots } from '../multinozzle/flush-mapping';
 import type { FlushingRecord } from '../profiles/records';
-import { slotFilaments, slotMixes, stripOf, type Strip } from '../profiles/slots';
-import { slotExtruder } from '../printers/feeds';
+import { jobNozzles, slotFilaments, slotMixes, stripOf, type Strip } from '../profiles/slots';
 import { writeStrip } from '../profiles/slot-writes';
 
 export const SLOTS_MAX = 32;
@@ -22,7 +21,7 @@ export function broken(s: State, m: Mix) {
   const n = physicalCount(s);
   const printer = s.records.printers.find((p) => p.id === s.printer), count = printer?.nozzles.length ?? 1;
   return m.components.length < 2 || m.components.some((c) => c < 1 || c > n) || new Set(m.components.map((c) => filamentType(s, c))).size > 1
-    || count > 1 && new Set(m.components.map((c) => slotExtruder(printer, count, c - 1))).size > 1;
+    || count > 1 && new Set(m.components.map((c) => jobNozzles(s)[c - 1])).size > 1;
 }
 
 export function remapAll(st: State, map: number[]): Partial<State> {
@@ -46,7 +45,8 @@ const shifted = (mixes: Record<number, Mix>, from: number, by: number) =>
 export function addMix(m: Mix) {
   undoable('Add mixed filament', () => {
     const st = getState(), strip = stripOf(st), i = strip.filaments.length;
-    const next: Strip = { ids: [...strip.ids, undefined], filaments: [...strip.filaments, strip.filaments[m.components[0] - 1] ?? strip.filaments[0]], colours: [...strip.colours, undefined], mixes: { ...strip.mixes, [i]: m } };
+    const next: Strip = { ids: [...strip.ids, undefined], filaments: [...strip.filaments, strip.filaments[m.components[0] - 1] ?? strip.filaments[0]], colours: [...strip.colours, undefined], mixes: { ...strip.mixes, [i]: m },
+      nozzles: [...(strip.nozzles ?? []), strip.nozzles?.[m.components[0] - 1] ?? 0] };
     writeStrip(next, 'Add mixed filament', st, insertedFlush(st, [...strip.filaments.map((_, k) => k), -1]));
   });
 }
@@ -67,7 +67,7 @@ export function deleteMixes(slots: number[], into?: number, name = 'Delete mixed
     const map = Array.from({ length: n }, (_, k) => (gone.has(k) ? (into ? id(into - 1) : 1) : id(k)));
     setState(remapAll(st, map));
     writeStrip({ ids: kept.map((k) => strip.ids[k]), filaments: kept.map((k) => strip.filaments[k]), colours: kept.map((k) => strip.colours[k]),
-      mixes: Object.fromEntries(kept.flatMap((k, j) => (strip.mixes[k] ? [[j, strip.mixes[k]]] : []))) }, name, st, retainedFlushing(st, kept));
+      mixes: Object.fromEntries(kept.flatMap((k, j) => (strip.mixes[k] ? [[j, strip.mixes[k]]] : []))), nozzles: kept.map((k) => strip.nozzles?.[k] ?? 0) }, name, st, retainedFlushing(st, kept));
   });
 }
 
@@ -95,7 +95,7 @@ export function removeSlotAt(n: number): { moved: number; to: number; merged: { 
     const st = getState(), strip = stripOf(st);
     const pick = <T,>(a: T[]) => kept.map((k) => Array.from(a)[k]);
     setState({ ...remapAll(st, map), projectPresets: st.projectPresets && { ...st.projectPresets, filaments: pick(st.projectPresets.filaments) } });
-    writeStrip({ ids: pick(strip.ids), filaments: pick(strip.filaments), colours: pick(strip.colours),
+    writeStrip({ ids: pick(strip.ids), filaments: pick(strip.filaments), colours: pick(strip.colours), nozzles: pick(strip.nozzles ?? []).map((n) => n ?? 0),
       mixes: Object.fromEntries(remixed.filter(([k]) => !gone.has(k)).map(([k, m]) => [kept.indexOf(k), m])) }, 'Remove filament', st, retainedFlushing(st, kept));
   });
   return { moved, to, merged };
@@ -111,11 +111,12 @@ function insertedFlush(st: State, previous: number[]): FlushingRecord | undefine
 export function addPhysical(colour?: string, name?: string) {
   undoable('Add filament', () => {
     const st = getState(), strip = stripOf(st), p = physicalCount(st), n = strip.filaments.length;
-    const ids = [...strip.ids], filaments = [...strip.filaments], colours = [...strip.colours];
+    const ids = [...strip.ids], filaments = [...strip.filaments], colours = [...strip.colours], nozzles = [...(strip.nozzles ?? [])];
     ids.splice(p, 0, undefined);
     filaments.splice(p, 0, name ?? strip.filaments[p - 1] ?? '');
-    colours.splice(p, 0, colour);
-    const next: Strip = { ids, filaments, colours, mixes: shifted(strip.mixes, p, 1) };
+    colours.splice(p, 0, colour ?? strip.colours[p - 1]);
+    nozzles.splice(p, 0, strip.nozzles?.[p - 1] ?? 0);
+    const next: Strip = { ids, filaments, colours, mixes: shifted(strip.mixes, p, 1), nozzles };
     const previous = Array.from({ length: n + 1 }, (_, k) => k === p ? -1 : k > p ? k - 1 : k);
     if (writeStrip(next, 'Add filament', st, insertedFlush(st, previous))) setState(remapAll(st, Array.from({ length: n }, (_, k) => (k >= p ? k + 2 : k + 1))));
   });
