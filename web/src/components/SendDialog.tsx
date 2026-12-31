@@ -14,7 +14,7 @@ import { printerModel } from '../printers/capabilities';
 import { Check } from './Check';
 import { confirmDialog } from './Ask';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from './Modal';
-import { download, exportFilename, outputKind } from '../actions';
+import { download, exportFilename, outputKind, slice } from '../actions';
 import { activePreviewFile } from '../preview/jump';
 import { printerSend, usePrinterSend, type Transfer } from '../flow/transfer';
 import { filamentColor } from '../plater/filamentColor';
@@ -34,6 +34,14 @@ import '../printers/printers.css';
 import '../printers/device.css';
 import { slotFilaments } from '../profiles/slots';
 import { summarize } from '../flow/slice';
+import { sliceUsedSlots } from '../printers/slot-check';
+import { slotMatches, useSpools } from '../printers/spools';
+import { applySpool } from '../profiles/spool-apply';
+import { slotNozzles } from '../profiles/slots';
+import { editStrip } from '../profiles/slot-writes';
+import { feedOf } from '../printers/feeds';
+import { extruderLabel } from '../multinozzle/config';
+import { Dropdown } from './Dropdown';
 import { readStatistics, spacedTime } from '../preview/format';
 import { preflightFault } from '../preview/preflight';
 import { preferenceJson, savePreferences } from '../saved-preferences';
@@ -279,6 +287,22 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
   const offline = !status?.online, swaps = bambu && shared.length > 0 && (offline || !!status.external_change), swapping = swaps && !offline && externalChange;
   const swapsAll = swapping && mismatched.every((slot) => shared.includes(slot));
   const listed = filaments.flatMap((f, i) => !usedSlots.size || usedSlots.has(i + 1) ? [{ f, i }] : []);
+  const spools = useSpools(), spoolMode = bambu && spools.length > 0;
+  const plateUsed = useStore((s) => [...sliceUsedSlots(s)].sort((a, b) => a - b).join(',')).split(',').filter(Boolean).map(Number);
+  const spoolIds = useStore((s) => slotMatches(s, spools).map((m) => m?.id ?? '').join('\n')).split('\n');
+  const spoolOf = (n: number) => spools.find((sp) => sp.id === spoolIds[n - 1]);
+  const projectColours = useStore((s) => plateUsed.map((n) => filamentColor(s, n)).join(',')).split(',');
+  const nozzles = useStore((s) => slotNozzles(s).join(',')).split(',').map(Number);
+  const nozzleNames = feedOf(record?.model)?.nozzles;
+  const nozzleOptions = [0, 1].map((k) => ({ value: String(k), label: nozzleNames?.[k] ?? extruderLabel(k, 2, true) }));
+  const unmatched = spoolMode ? plateUsed.filter((n) => !spoolOf(n)) : [];
+  const reslicing = useStore((s) => s.job.state === 'running' || s.job.state === 'submitting');
+  const spoolBlock = unmatched.length ? `Filament ${unmatched.join(', ')} on this plate ${unmatched.length > 1 ? "don't" : "doesn't"} match a Bambuddy spool. Pick a spool for ${unmatched.length > 1 ? 'each' : 'it'} below.` : '';
+  const pickSpool = (n: number, id: string) => { const sp = spools.find((x) => x.id === id); if (sp) void applySpool(n - 1, sp).then((ok) => { if (ok) void slice(); }); };
+  const pickNozzle = (n: number, nozzle: number) => {
+    editStrip((strip) => ({ ...strip, nozzles: strip.filaments.map((_, i) => (i === n - 1 ? nozzle : strip.nozzles?.[i] ?? 0)) }), 'Filament nozzle');
+    void slice();
+  };
   const sendState = usePrinterSend();
   const { transfer, error } = sendState.context;
   const busy = sendState.value === 'connecting' || sendState.value === 'sending';
@@ -297,13 +321,13 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
   }, [bambu, printer, !!liveTrays]);
 
   const inUse = new Set(listed.map(({ i }) => i));
-  const materials = bambu && record ? preprintMaterialChecks(record, status, filaments, shown, trays ?? []).filter((row) => inUse.has(row.filament)) : [];
-  const problems = match?.problems.filter((p) => p.code !== 'file' && p.code !== 'gcode' && !(p.code === 'material' && (ad5x && !useIFS || swapsAll && !p.block))) ?? [];
+  const materials = bambu && record && !spoolMode ? preprintMaterialChecks(record, status, filaments, shown, trays ?? []).filter((row) => inUse.has(row.filament)) : [];
+  const problems = match?.problems.filter((p) => p.code !== 'file' && p.code !== 'gcode' && !(p.code === 'material' && (spoolMode || ad5x && !useIFS || swapsAll && !p.block))) ?? [];
   const grams: number[] = [];
   for (const f of readStatistics(sent.status?.record?.statistics)?.per_extruder ?? []) grams[f.extruder_id] = f.used_filament_g;
   const warnings = [...problems.filter((p) => !p.block).map((p) => p.text),
-    ...(bambu && record ? [...preprintWarnings(record, machineConfig, status, listed.map(({ f }) => f)), ...spoolWarnings(shown, trays ?? [], grams), ...materials.filter((row) => !row.blocked).map((row) => row.message)] : []),
-    ...(bambu && shared.length && !swapping ? [offline ? 'Multi-color with external needs the printer online.' : `Filaments ${shared.map((slot) => slot.filament).join(', ')} share the external spool. The printer won't pause to swap them.`] : [])];
+    ...(bambu && record ? [...preprintWarnings(record, machineConfig, status, listed.map(({ f }) => f)), ...(spoolMode ? [] : spoolWarnings(shown, trays ?? [], grams)), ...materials.filter((row) => !row.blocked).map((row) => row.message)] : []),
+    ...(bambu && !spoolMode && shared.length && !swapping ? [offline ? 'Multi-color with external needs the printer online.' : `Filaments ${shared.map((slot) => slot.filament).join(', ')} share the external spool. The printer won't pause to swap them.`] : [])];
   const materialBlocks = [...problems.filter((p) => p.block).map((p) => p.text), ...materials.filter((row) => row.blocked).map((row) => row.message)];
   const details = useStore((s) => s.job.state === 'done' && !s.job.stale ? detailTexts(s.job.warnings?.filter((w) => !stockSetting(s, w)), s.objects.map((o) => o.name)).join('\n') : '').split('\n').filter(Boolean), [showDetails, setShowDetails] = useState(false);
   const risks = useStore((s) => s.job.state === 'done' && !s.job.stale ? riskTexts(s.job.warnings?.filter((w) => !stockSetting(s, w)), s.objects.map((o) => o.name)).join('\n') : '').split('\n').filter(Boolean);
@@ -316,7 +340,7 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
     const override = mismatched.flatMap((slot) => slot.slot ?? []);
     if (start && warnings.length && !await confirmDialog('Check printer setup', warnings.join('\n'), ['Print anyway', 'Cancel'])) return;
     const options = { ...printOptions, ...(fault ? { accept: [fault.text] } : {}), ...(ad5x && start ? { ifs_slots: useIFS ? ifsSlots : {}, override } : {}),
-      ...(bambu && start && match ? { trays: Object.fromEntries(match.slots.flatMap((slot) => slot.tray ? [[slot.filament, slot.tray.key]] : [])), override } : {}) };
+      ...(spoolMode && start ? { host_trays: true } : bambu && start && match ? { trays: Object.fromEntries(match.slots.flatMap((slot) => slot.tray ? [[slot.filament, slot.tray.key]] : [])), override } : {}) };
     savePreferences({ [OPTIONS_KEY]: { ...savedOptions(), [printer]: { leveling, flowCali, vibration, timelapse, useIFS } } });
     await printerSend.submit(printer, jobId, { start, filename: exportFilename(), ...options });
   };
@@ -331,7 +355,7 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
   const shownTransfer = useStore((s) => (mine && s.printerConnections.transfers.find((t) => t.id === mine.id)) || mine);
   const outcome = shownTransfer ? sendOutcome(shownTransfer) : busy ? { tone: 'progress' as const, title: `Sending to ${connection.name}`, detail: 'Connecting to the printer…' } : null;
   const running = status?.online && (status.state === 'printing' || status.state === 'paused' || status.state === 'busy');
-  const blocked = !jobId || !jobReady ? 'Slice your plate first before sending it to the printer.' : !fits ? `${KIND_LABEL[kind]} takes .${connectionOutput(kind)} files; this printer profile exports .${output}.` : '';
+  const blocked = spoolBlock || (!jobId || !jobReady ? reslicing ? 'Slicing again with your changes…' : 'Slice your plate first before sending it to the printer.' : !fits ? `${KIND_LABEL[kind]} takes .${connectionOutput(kind)} files; this printer profile exports .${output}.` : '');
   const nozzleMap = sliced?.mapping?.filament_map;
   const unmappedNozzle = nozzleMap && [...usedSlots].filter((n) => !(nozzleMap[n - 1] > 0));
   const nozzleNote = !bambu || !multiNozzle || !jobReady ? null : !sliced ? { error: false, text: 'Checking nozzle settings from slice…' }
@@ -339,7 +363,7 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
     : !nozzleMap ? { error: true, text: "This slice doesn't say which nozzle each filament uses. Slice again." }
     : unmappedNozzle?.length ? { error: true, text: `Filament ${unmappedNozzle.join(', ')} ${unmappedNozzle.length > 1 ? "aren't" : "isn't"} assigned to a nozzle in this slice. Slice again.` } : null;
   const needsNozzleMap = !!nozzleNote;
-  const needsMap = needsNozzleMap || bambu && !mapped;
+  const needsMap = needsNozzleMap || bambu && !mapped && !spoolMode;
   const facts = [`Plate ${plateIndex}`, ...(jobReady && stats.timeS ? [spacedTime(stats.timeS)] : []), ...(jobReady && stats.grams ? [`${stats.grams.toFixed(1)} g`] : [])].join(SEP);
   const file = <p className="send-file" title={exportFilename()}><span>{exportFilename()}</span><span>{facts}</span></p>;
 
@@ -374,7 +398,18 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>
         <label className="modal-check"><Check checked={timelapse} disabled={busy} onCheckedChange={setTimelapse} />Timelapse</label>
       </div>}
-      {fits && (mapped ? !ad5x || useIFS : bambu) && <section className="send-section" aria-label="Filaments"><div className="send-section-head"><h3>Filaments</h3></div>
+      {spoolMode && fits && <section className="send-section" aria-label="Spools"><div className="send-section-head"><h3>Spools</h3></div>
+        <ul className="print-map spool-map">{plateUsed.map((n, k) => { const sp = spoolOf(n);
+          return <li key={n}><SlotChip n={n} colour={sp?.colour ?? projectColours[k] ?? '#808080'} />
+            {sp ? <span className="send-filament-name" title={sp.name}><span className="spool-check" aria-label="Matches a Bambuddy spool">✓</span>{sp.name}</span>
+              : <Dropdown className="combo" aria-label={`Spool for filament ${n}`} value="" placeholder="No matching spool — pick one" disabled={busy || reslicing}
+                options={spools.map((x) => ({ value: x.id, label: x.name }))} onValueChange={(id) => pickSpool(n, id)} />}
+            <span/>
+            {multiNozzle ? <Dropdown className="combo" aria-label={`Nozzle for filament ${n}`} value={String(nozzles[n - 1] ? 1 : 0)} disabled={busy || reslicing}
+              options={nozzleOptions} onValueChange={(v) => pickNozzle(n, Number(v))} /> : <span/>}
+          </li>; })}</ul>
+      </section>}
+      {!spoolMode && fits && (mapped ? !ad5x || useIFS : bambu) && <section className="send-section" aria-label="Filaments"><div className="send-section-head"><h3>Filaments</h3></div>
         {mapped ? <FilamentMap match={match!} names={filaments.map((f) => f.name)} disabled={busy} onPick={pick} />
           : matchError || amsError ? <p className="warning-text">{`Oops! Couldn't read your printer's slots: ${matchError || amsError}`}</p>
           : <ul className="print-map" role="status" aria-busy="true" aria-label="Checking your printer's slots…">{listed.map(({ f, i }) => <li key={i}><SlotChip n={i + 1} colour={f.color} /><span className="send-filament-name">{f.name || f.type}</span><span/><Skeleton width={96} height={12}/></li>)}</ul>}

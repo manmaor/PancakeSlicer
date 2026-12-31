@@ -584,6 +584,7 @@ type sendBody struct {
 	FlashforgeIFS  *bool          `json:"flashforge_ifs,omitempty"`
 	IFSSlots       map[int]int    `json:"ifs_slots,omitempty"`
 	Trays          map[int]string `json:"trays,omitempty" doc:"Filament number to tray, such as {\"1\": \"ams0.2\"}"`
+	HostTrays      bool           `json:"host_trays,omitempty" doc:"Let the printer host pick the trays (a Bambuddy virtual printer matches spools when it dispatches): sends no tray map and keeps the AMS on"`
 	DryRun         bool           `json:"dry_run,omitempty" doc:"Check everything and return a preflight report without touching the printer"`
 }
 
@@ -620,6 +621,7 @@ type readySend struct {
 	externalChange bool
 	amsMapping     []int
 	amsMapping2    []bambuTrayAddress
+	hostTrays      bool
 	plan           *sendPlan
 }
 
@@ -692,6 +694,13 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, bod
 		if err != nil {
 			fail(w, 422, "couldnt_read_nozzle_assignment", err.Error())
 			return nil
+		}
+		if body.HostTrays {
+			ready.amsMapping, ready.amsMapping2, ready.hostTrays = make([]int, len(sliced.Filaments)), make([]bambuTrayAddress, len(sliced.Filaments)), true
+			for i := range ready.amsMapping {
+				ready.amsMapping[i], ready.amsMapping2[i] = -1, bambuTrayAddress{255, 255}
+			}
+			return ready
 		}
 		status, ok := s.sends.hub.watched(r.Context(), p.Printer, 15*time.Second, func(st PrinterStatus) bool {
 			return st.Online && st.Trays != nil || !st.Online && st.State != "connecting"
@@ -814,6 +823,7 @@ func (s *Server) startSend(w http.ResponseWriter, r *http.Request, j *Job, body 
 	options := bambuOptions{bedLeveling: body.BedLeveling == nil && caps.bedLeveling || body.BedLeveling != nil && *body.BedLeveling, flowCali: body.FlowCali, timelapse: body.Timelapse, vibrationCali: body.VibrationCali == nil || *body.VibrationCali, externalChange: ready.externalChange, amsMapping: amsMapping, amsMapping2: amsMapping2}
 	options.flashforgeIFS = body.FlashforgeIFS
 	options.ifsSlots, options.ifsOverride = body.IFSSlots, body.Override
+	options.useAMS = ready.hostTrays
 	for _, t := range amsMapping {
 		options.useAMS = options.useAMS || t >= 0
 	}
